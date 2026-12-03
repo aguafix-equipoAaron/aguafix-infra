@@ -1,0 +1,32 @@
+# Terraform: proveedores descargados (cientos de MB)
+.terraform/
+
+# Estado: guarda TODOS los valores en texto plano, incluidas contraseñas
+*.tfstate
+*.tfstate.*
+*.tfplan
+
+# Valores reales de las variables
+*.tfvars
+*.tfvars.json
+!terraform.tfvars.example
+
+# Archivos de override y configuración local de la CLI
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Logs de error
+crash.log
+crash.*.log
+
+# Llaves y secretos
+*.pem
+*.key
+id_*
+aguafix_deploy*
+.env
+.env.*
