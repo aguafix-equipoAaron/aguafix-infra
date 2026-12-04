@@ -1,0 +1,23 @@
+# Copia este archivo como terraform.tfvars y llena los valores reales.
+# terraform.tfvars está en .gitignore: NUNCA lo subas.
+
+# Ruta a la llave pública. En Windows usa diagonales normales.
+public_key_path = "C:/Users/TU_USUARIO/.ssh/aguafix_deploy.pub"
+
+# Inventa una nueva, mínimo 12 caracteres.
+db_password = "CAMBIA_ESTO"
+
+# Los mismos valores del .env del parcial 2.
+mailer_user       = "CAMBIA_ESTO@gmail.com"
+mailer_token      = "CAMBIA_ESTO"       # contraseña de aplicación de Gmail
+maintenance_email = "CAMBIA_ESTO@ejemplo.com"
+
+# DDNS Key que genera I4 en noip.com (no es la contraseña de la cuenta).
+noip_username = "CAMBIA_ESTO"
+noip_password = "CAMBIA_ESTO"
+noip_hostname = "aguafix-equipoN.ddns.net"
+
+# Opcionales: solo si quieres cambiar los valores por defecto.
+# aws_region    = "us-east-2"
+# bucket_name   = "aguafix-equipoN-fotos"
+# instance_type = "t3.micro"
