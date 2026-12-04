@@ -1,0 +1,108 @@
+#!/bin/bash
+set -euo pipefail
+umask 022
+
+echo 'DPkg::Lock::Timeout "300";' > /etc/apt/apt.conf.d/99-aguafix-lock
+export DEBIAN_FRONTEND=noninteractive
+for intento in 1 2 3; do
+  if apt-get -o Acquire::Retries=3 update && apt-get install -y docker.io docker-compose-v2 curl; then break; fi
+  if [ "$intento" = 3 ]; then exit 1; fi
+  sleep 15
+done
+systemctl enable --now docker
+usermod -aG docker ubuntu
+install -d -m 0750 -o ubuntu -g ubuntu /opt/aguafix
+cd /opt/aguafix
+umask 077
+
+# La codificación transporta los valores sin que bash los interprete.
+python3 - <<'PY'
+import base64
+import json
+
+settings = json.loads(base64.b64decode('${base64encode(jsonencode({
+  DB_HOST = "postgres", DB_PORT = "5432", DB_USER = db_user, DB_PASSWORD = db_password, DB_NAME = db_name,
+  MAILER_SERVICE = mailer_service, MAILER_USER = mailer_user, MAILER_TOKEN = mailer_token,
+  MAINTENANCE_EMAIL = maintenance_email, AWS_REGION = aws_region, AWS_BUCKET = bucket_name
+}))}'))
+with open('.env', 'w') as env:
+    for name, value in settings.items():
+        quoted = json.dumps(value, ensure_ascii=False).replace('$', '$$')
+        env.write(f'{name}={quoted}\n')
+PY
+
+cat > compose.yaml <<'YAML'
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: $DB_USER
+      POSTGRES_PASSWORD: $DB_PASSWORD
+      POSTGRES_DB: $DB_NAME
+    volumes:
+      - leaks_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  migrations:
+    image: ${jsonencode(docker_image)}
+    env_file: .env
+    command: ["npx", "typeorm", "-d", "dist/db/data-source.js", "migration:run"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    image: ${jsonencode(docker_image)}
+    container_name: aguafix-api
+    env_file: .env
+    restart: unless-stopped
+    ports:
+      - "80:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
+volumes:
+  leaks_db_data:
+YAML
+chown ubuntu:ubuntu .env compose.yaml
+chmod 600 .env
+
+install -d -m 0700 /etc/aguafix
+echo '${base64encode(format("machine dynupdate.no-ip.com login %s password %s\n", noip_username, noip_password))}' | base64 -d > /etc/aguafix/noip.netrc
+cat > /usr/local/sbin/aguafix-ddns <<'SH'
+#!/bin/bash
+set -euo pipefail
+respuesta=$(curl -4 --fail --silent --show-error --max-time 30 \
+  --netrc-file /etc/aguafix/noip.netrc --user-agent "AguaFix-EC2/1.0" \
+  'https://dynupdate.no-ip.com/nic/update?hostname=all.ddnskey.com')
+echo "No-IP: $respuesta"
+case "$respuesta" in
+  'good '*|'nochg '*) exit 0 ;;
+  *) exit 1 ;;
+esac
+SH
+chmod 0700 /usr/local/sbin/aguafix-ddns
+
+cat > /etc/systemd/system/aguafix-ddns.service <<'UNIT'
+[Unit]
+Description=Actualiza el dominio AguaFix en No-IP
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/aguafix-ddns
+[Install]
+WantedBy=multi-user.target
+UNIT
+chmod 644 /etc/systemd/system/aguafix-ddns.service
+systemctl daemon-reload
+systemctl enable aguafix-ddns
+docker compose pull
+docker compose up -d
+systemctl start aguafix-ddns
+printf 'Dominio configurado: %s\n' "$(echo '${base64encode(noip_hostname)}' | base64 -d)"
